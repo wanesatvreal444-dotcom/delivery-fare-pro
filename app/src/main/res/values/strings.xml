@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Delivery Fare Pro</string>
+    <string name="accessibility_description">Reads visible delivery offer text only to calculate fare and show the user-configured overlay.</string>
+</resources>
