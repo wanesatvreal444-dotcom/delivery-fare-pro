@@ -69,6 +69,10 @@ class MainActivity : Activity() {
         val fare = field("Total offer amount (LKR)")
         val pickup = field("Pickup distance (km)")
         val drop = field("Delivery distance (km)")
+        val platform = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, listOf("Uber Eats", "PickMe", "Manual"))
+            body.addView(this)
+        }
         val minutes = field("Estimated minutes (optional)")
         val result = TextView(this).apply { textSize = 18f; setPadding(0, 16, 0, 16) }
         body.addView(result)
@@ -86,7 +90,7 @@ class MainActivity : Activity() {
             result.text = String.format(Locale.US,
                 "Total distance: %.2f km\nFare/km: Rs. %.2f\n%s\nEstimated fuel: Rs. %.2f\nEstimated profit: Rs. %.2f",
                 km, perKm, verdict, fuel, profit)
-            saveOrder("Manual", f, km, minutes.text.toString(), "", profit)
+            saveOrder(platform.selectedItem.toString(), f, km, minutes.text.toString(), "", profit)
         }
         button("Back") { showHome() }
     }
@@ -155,9 +159,26 @@ class MainActivity : Activity() {
         prefs.edit().putString("orders", arr.toString()).apply()
     }
 
-    private fun showHistory() {
+    private fun showHistory(period: String = "ALL") {
         page("Order History & Reports")
-        val arr = JSONArray(prefs.getString("orders", "[]"))
+        text("Select report period")
+        button("Today") { showHistory("DAY") }
+        button("Last 7 days") { showHistory("WEEK") }
+        button("This month") { showHistory("MONTH") }
+        button("All time") { showHistory("ALL") }
+        val now = System.currentTimeMillis()
+        val cutoff = when (period) {
+            "DAY" -> now - 24L * 60 * 60 * 1000
+            "WEEK" -> now - 7L * 24 * 60 * 60 * 1000
+            "MONTH" -> now - 30L * 24 * 60 * 60 * 1000
+            else -> 0L
+        }
+        val all = JSONArray(prefs.getString("orders", "[]"))
+        val arr = JSONArray()
+        for (i in 0 until all.length()) {
+            val item = all.getJSONObject(i)
+            if (item.optLong("time") >= cutoff) arr.put(item)
+        }
         var totalFare = 0.0; var totalProfit = 0.0; var uber = 0.0; var pickme = 0.0
         for (i in 0 until arr.length()) {
             val o = arr.getJSONObject(i); val f = o.optDouble("fare"); val p = o.optDouble("profit")
@@ -166,7 +187,7 @@ class MainActivity : Activity() {
             if (o.optString("platform") == "PickMe") pickme += f
             text("${o.optString("platform")} • Rs. ${"%.2f".format(f)} • ${"%.2f".format(o.optDouble("km"))} km")
         }
-        text("Saved orders: ${arr.length()}\nTotal recorded fare: Rs. ${"%.2f".format(totalFare)}\nEstimated profit: Rs. ${"%.2f".format(totalProfit)}\nUber Eats: Rs. ${"%.2f".format(uber)}\nPickMe: Rs. ${"%.2f".format(pickme)}")
+        text("Period: $period\nSaved orders: ${arr.length()}\nTotal recorded fare: Rs. ${"%.2f".format(totalFare)}\nEstimated profit: Rs. ${"%.2f".format(totalProfit)}\nUber Eats: Rs. ${"%.2f".format(uber)}\nPickMe: Rs. ${"%.2f".format(pickme)}")
         button("Back") { showHome() }
     }
 
