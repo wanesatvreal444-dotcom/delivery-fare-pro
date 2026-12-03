@@ -37,7 +37,8 @@ class OrderReaderService : AccessibilityService() {
         if (money != null && distances.isNotEmpty()) {
             val km = distances.sum()
             val rate = if (km > 0) money / km else 0.0
-            showPanel("$pkg\\nRs. %.2f  •  %.2f km  •  Rs. %.2f/km".format(money, km, rate))
+            val verdict = if (rate <= 30.0) "NOT WORTH IT" else "GOOD FARE"
+            showPanel("$pkg\\nRs. %.2f  •  %.2f km\\nRs. %.2f/km  •  %s".format(money, km, rate, verdict))
         }
     }
 
