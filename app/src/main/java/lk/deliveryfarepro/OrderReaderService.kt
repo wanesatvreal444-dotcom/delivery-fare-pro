@@ -8,38 +8,43 @@ import android.os.Looper
 import android.view.Gravity
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.TextView
 
 class OrderReaderService : AccessibilityService() {
     private var panel: TextView? = null
     private var windowManager: WindowManager? = null
     private val handler = Handler(Looper.getMainLooper())
-
-    // Hide shortly after the offer screen disappears or the driver switches away.
     private val hidePanelRunnable = Runnable { hidePanel() }
-    // Safety fallback in case the driver app does not send a screen-change event.
     private val maximumOfferRunnable = Runnable { hidePanel() }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
-
         val pkg = event.packageName?.toString().orEmpty()
         val lowerPkg = pkg.lowercase()
-        val isDriverApp = lowerPkg.contains("uber") || lowerPkg.contains("pickme")
+        val isUber = lowerPkg.contains("uber")
+        val isPickMe = lowerPkg.contains("pickme")
 
-        if (!isDriverApp) {
-            if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-                scheduleHide(1200L)
-            }
+        if (!isUber && !isPickMe) {
+            if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) scheduleHide(1000L)
             return
         }
 
         val lines = mutableListOf<String>()
-        event.text?.forEach { if (!it.isNullOrBlank()) lines.add(it.toString()) }
-        rootInActiveWindow?.let { root ->
-            fun walk(node: android.view.accessibility.AccessibilityNodeInfo?) {
+        event.text?.forEach { value ->
+            value?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { lines.add(it) }
+        }
+
+        val root = rootInActiveWindow
+        if (root != null) {
+            fun walk(node: AccessibilityNodeInfo?) {
                 if (node == null) return
-                node.text?.toString()?.takeIf { it.isNotBlank() }?.let { lines.add(it) }
+                listOfNotNull(
+                    node.text?.toString(),
+                    node.contentDescription?.toString(),
+                    node.hintText?.toString(),
+                    node.paneTitle?.toString()
+                ).map { it.trim() }.filter { it.isNotEmpty() }.forEach { lines.add(it) }
                 for (i in 0 until node.childCount) walk(node.getChild(i))
             }
             walk(root)
@@ -47,21 +52,27 @@ class OrderReaderService : AccessibilityService() {
         }
 
         val content = lines.distinct().joinToString(" • ")
-        val money = Regex("(?:LKR|Rs\\.?|රු)\\s*([0-9,]+(?:\\.[0-9]{1,2})?)", RegexOption.IGNORE_CASE)
-            .find(content)?.groupValues?.getOrNull(1)?.replace(",", "")?.toDoubleOrNull()
-        val distances = Regex("([0-9]+(?:\\.[0-9]+)?)\\s*km", RegexOption.IGNORE_CASE)
-            .findAll(content).mapNotNull { it.groupValues[1].toDoubleOrNull() }.toList()
+        if (content.isBlank()) {
+            if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) scheduleHide(1200L)
+            return
+        }
+
+        // Accept common Sri Lankan fare labels and plain currency formats.
+        val moneyRegex = Regex("(?:LKR|Rs\\.?|රු\\.?|රුපියල්)\\s*([0-9,]+(?:\\.[0-9]{1,2})?)", RegexOption.IGNORE_CASE)
+        val money = moneyRegex.find(content)?.groupValues?.getOrNull(1)
+            ?.replace(",", "")?.toDoubleOrNull()
+
+        val distances = Regex("([0-9]+(?:\\.[0-9]+)?)\\s*(?:km|kms|kilometers?)", RegexOption.IGNORE_CASE)
+            .findAll(content).mapNotNull { it.groupValues[1].toDoubleOrNull() }
+            .filter { it > 0 }.toList()
 
         if (money != null && money > 0 && distances.isNotEmpty()) {
-            // PickMe may show pickup, delivery AND total distance. Do not add all three.
-            val km = if (lowerPkg.contains("pickme") && distances.size >= 3) {
-                distances.take(2).sum()
-            } else if (lowerPkg.contains("pickme") && distances.size == 2) {
-                distances.sum()
-            } else {
-                distances.maxOrNull() ?: 0.0
+            val km = when {
+                isPickMe && distances.size >= 3 -> distances[0] + distances[1]
+                isPickMe && distances.size == 2 -> distances[0] + distances[1]
+                isUber -> distances.maxOrNull() ?: 0.0
+                else -> distances.maxOrNull() ?: 0.0
             }
-
             if (km > 0) {
                 val rate = money / km
                 val verdict = if (rate < 30.0) "NOT WORTH IT" else "GOOD FARE"
@@ -70,10 +81,10 @@ class OrderReaderService : AccessibilityService() {
             }
         }
 
-        // A driver-app screen change with no readable offer means the ring/offer is over.
-        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
-            event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
-            scheduleHide(1200L)
+        // Do not hide on every content-change event: many apps emit partial updates
+        // while the offer is still visible. Hide on a window/activity transition.
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            scheduleHide(1500L)
         }
     }
 
@@ -104,15 +115,14 @@ class OrderReaderService : AccessibilityService() {
             try { windowManager?.addView(panel, params) } catch (_: Exception) { panel = null; return }
         }
         panel?.text = message
+        // Fallback timeout; actual offer-end detection still depends on app screen events.
         handler.postDelayed(maximumOfferRunnable, 60000L)
     }
 
     private fun hidePanel() {
         handler.removeCallbacks(hidePanelRunnable)
         handler.removeCallbacks(maximumOfferRunnable)
-        try {
-            panel?.let { windowManager?.removeView(it) }
-        } catch (_: Exception) { }
+        try { panel?.let { windowManager?.removeView(it) } } catch (_: Exception) { }
         panel = null
     }
 
