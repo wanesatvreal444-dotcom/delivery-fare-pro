@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -86,10 +87,11 @@ class OrderReaderService : AccessibilityService() {
         }
 
         // Diagnostic state helps distinguish an inaccessible screen from a parser miss.
-        if (isUber) {
+        if (isUber || isPickMe) {
+            val appName = if (isUber) "UBER" else "PICKME"
             val fareState = if (money == null) "Fare: NOT READ" else "Fare: READ"
             val distanceState = if (distances.isEmpty()) "Distance: NOT READ" else "Distance: READ"
-            showPanel("UBER SCREEN DETECTED\\n$fareState  •  $distanceState\\nWaiting for readable offer details")
+            showPanel("$appName SCREEN DETECTED\\n$fareState  •  $distanceState\\nWaiting for readable offer details")
         }
 
         // Do not hide on every content-change event: many apps emit partial updates
@@ -123,7 +125,32 @@ class OrderReaderService : AccessibilityService() {
                 type, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
                 PixelFormat.TRANSLUCENT
             ).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = 90 }
-            try { windowManager?.addView(panel, params) } catch (_: Exception) { panel = null; return }
+            try {
+                windowManager?.addView(panel, params)
+                var startX = 0
+                var startY = 0
+                var touchX = 0f
+                var touchY = 0f
+                panel?.setOnTouchListener { _, event ->
+                    when (event.action) {
+                        MotionEvent.ACTION_DOWN -> {
+                            startX = params.x
+                            startY = params.y
+                            touchX = event.rawX
+                            touchY = event.rawY
+                            true
+                        }
+                        MotionEvent.ACTION_MOVE -> {
+                            params.gravity = Gravity.TOP or Gravity.START
+                            params.x = startX + (event.rawX - touchX).toInt()
+                            params.y = startY + (event.rawY - touchY).toInt()
+                            try { windowManager?.updateViewLayout(panel, params) } catch (_: Exception) { }
+                            true
+                        }
+                        else -> true
+                    }
+                }
+            } catch (_: Exception) { panel = null; return }
         }
         panel?.text = message
         // Fallback timeout; actual offer-end detection still depends on app screen events.
