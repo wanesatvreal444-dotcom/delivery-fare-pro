@@ -53,7 +53,11 @@ class OrderReaderService : AccessibilityService() {
 
         val content = lines.distinct().joinToString(" • ")
         if (content.isBlank()) {
-            if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) scheduleHide(1200L)
+            if (isUber && event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+                showPanel("UBER SCREEN DETECTED\\nNo readable offer text yet")
+            } else if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+                scheduleHide(1200L)
+            }
             return
         }
 
@@ -81,9 +85,16 @@ class OrderReaderService : AccessibilityService() {
             }
         }
 
+        // Diagnostic state helps distinguish an inaccessible screen from a parser miss.
+        if (isUber) {
+            val fareState = if (money == null) "Fare: NOT READ" else "Fare: READ"
+            val distanceState = if (distances.isEmpty()) "Distance: NOT READ" else "Distance: READ"
+            showPanel("UBER SCREEN DETECTED\\n$fareState  •  $distanceState\\nWaiting for readable offer details")
+        }
+
         // Do not hide on every content-change event: many apps emit partial updates
         // while the offer is still visible. Hide on a window/activity transition.
-        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && !isUber) {
             scheduleHide(1500L)
         }
     }
