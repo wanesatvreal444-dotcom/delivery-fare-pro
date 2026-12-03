@@ -82,7 +82,7 @@ class MainActivity : Activity() {
             val fuel = km * fuelRate
             val profit = f - fuel
             val perKm = f / km
-            val verdict = if (perKm <= 30.0) "NOT WORTH IT – Rs. 30/km or less" else "GOOD FARE – above Rs. 30/km"
+            val verdict = if (perKm < 30.0) "NOT WORTH IT – below Rs. 30/km" else "GOOD FARE – Rs. 30/km or more"
             result.text = String.format(Locale.US,
                 "Total distance: %.2f km\nFare/km: Rs. %.2f\n%s\nEstimated fuel: Rs. %.2f\nEstimated profit: Rs. %.2f",
                 km, perKm, verdict, fuel, profit)
